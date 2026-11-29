@@ -123,7 +123,17 @@ namespace AnikiChatBot.Modules.Media
         public async Task<List<MediaItem>> ExtractAsync(Uri uri, string workDir, CancellationToken ct)
         {
             if (!IdRegex.IsMatch(uri.AbsolutePath))
-                uri = await MediaHttp.ResolveRedirectsAsync(uri, ct);
+            {
+                try
+                {
+                    uri = await MediaHttp.ResolveRedirectsAsync(uri, ct);
+                }
+                catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException && !ct.IsCancellationRequested)
+                {
+                    Console.Error.WriteLine($"[TikTok] Не удалось раскрыть {uri} ({ex.Message}), отдаю yt-dlp");
+                    return await _ytDlp.ExtractAsync(uri.ToString(), workDir, ct);
+                }
+            }
 
             var idMatch = IdRegex.Match(uri.AbsolutePath);
             if (!idMatch.Success)
