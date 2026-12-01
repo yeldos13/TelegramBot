@@ -402,7 +402,11 @@ namespace AnikiChatBot
             }
 
             if (!_allowedChatIds.Contains(message.Chat.Id))
+            {
+                if (message.Chat.Type is ChatType.Group or ChatType.Supergroup)
+                    await RunModuleAsync("Leave", () => LeaveChatAsync(bot, message.Chat, ct));
                 return;
+            }
 
             if (message.LeftChatMember != null)
             {
@@ -542,6 +546,23 @@ namespace AnikiChatBot
             bool handled = false;
             await RunModuleAsync(name, async () => handled = await action());
             return handled;
+        }
+
+        private async Task LeaveChatAsync(ITelegramBotClient bot, Chat chat, CancellationToken ct)
+        {
+            string owner = _config["OwnerUsername"] is { Length: > 0 } username ? $": @{username.TrimStart('@')}" : ".";
+            try
+            {
+                await bot.SendMessage(chat.Id, $"Бот не поддерживается в этом чате. Свяжитесь с разработчиком{owner}", cancellationToken: ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.Error.WriteLine($"[Leave] Не удалось написать в чат {chat.Id}: {ex.Message}");
+            }
+
+            await bot.LeaveChat(chat.Id, ct);
+            Console.WriteLine($"[Leave] Вышел из неразрешённого чата {chat.Id} «{chat.Title}»");
+            _notifier.Notify($"leave:{chat.Id}", $"🚪 Меня добавили в «{chat.Title}» (id {chat.Id}) — его нет в AllowedChatIds, вышел.");
         }
 
         private async Task RunModuleAsync(string name, Func<Task> action)
