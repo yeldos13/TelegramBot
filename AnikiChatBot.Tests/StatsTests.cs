@@ -4,7 +4,34 @@ namespace AnikiChatBot.Tests
     {
         private readonly string _file = $"stats_test_{Guid.NewGuid():N}.json";
 
-        public void Dispose() => File.Delete(_file);
+        public void Dispose()
+        {
+            File.Delete(_file);
+            File.Delete(Path.ChangeExtension(_file, ".month.json"));
+        }
+
+        [Theory]
+        [InlineData("2026-12-01 13:00", "2026-12-31 20:00")]
+        [InlineData("2026-12-31 20:00", "2027-01-31 20:00")]
+        [InlineData("2027-01-31 21:00", "2027-02-28 20:00")]
+        public void Next_month_report_is_last_day_evening(string from, string expected)
+        {
+            Assert.Equal(DateTime.Parse(expected), StatsService.NextMonthReportTime(DateTime.Parse(from)));
+        }
+
+        [Fact]
+        public void Month_stats_survive_weekly_reset()
+        {
+            var stats = new StatsService(_file);
+            stats.RecordMedia(-1);
+            stats.StartNewPeriod(DateTime.Now);
+            stats.RecordMedia(-1);
+            stats.Flush();
+
+            var restarted = new StatsService(_file);
+            Assert.Equal(1, restarted.GetChat(-1).MediaSent);
+            Assert.Equal(2, restarted.GetMonthChat(-1).MediaSent);
+        }
 
         [Theory]
         [InlineData("2026-09-23 12:00", "2026-09-27 20:00")]

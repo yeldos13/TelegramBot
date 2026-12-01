@@ -38,14 +38,22 @@ namespace AnikiChatBot
 
         private readonly object _lock = new object();
         private readonly string _filePath;
+        private readonly string _monthPath;
         private readonly PeriodicSaver _saver;
         private State _state;
+        private State _month;
 
         public StatsService(string filePath = FilePath)
         {
             _filePath = filePath;
+            _monthPath = Path.ChangeExtension(filePath, ".month.json");
             _state = JsonFile.Load<State>(filePath, "Stats") ?? new State { PeriodStart = DateTime.Now };
-            _saver = new PeriodicSaver(() => JsonFile.Save(_filePath, _state, "Stats"), _lock, SaveInterval);
+            _month = JsonFile.Load<State>(_monthPath, "Stats") ?? new State { PeriodStart = DateTime.Now };
+            _saver = new PeriodicSaver(() =>
+            {
+                JsonFile.Save(_filePath, _state, "Stats");
+                JsonFile.Save(_monthPath, _month, "Stats");
+            }, _lock, SaveInterval);
         }
 
         public void Flush() => _saver.Flush();
@@ -53,6 +61,34 @@ namespace AnikiChatBot
         public DateTime PeriodStart
         {
             get { lock (_lock) return _state.PeriodStart; }
+        }
+
+        public DateTime MonthStart
+        {
+            get { lock (_lock) return _month.PeriodStart; }
+        }
+
+        public static DateTime NextMonthReportTime(DateTime from)
+        {
+            var candidate = new DateTime(from.Year, from.Month, 1).AddMonths(1).AddDays(-1) + ReportTime;
+            return candidate > from ? candidate : new DateTime(from.Year, from.Month, 1).AddMonths(2).AddDays(-1) + ReportTime;
+        }
+
+        public bool IsMonthReportDue(DateTime now) => now >= NextMonthReportTime(MonthStart);
+
+        public ChatStats GetMonthChat(long chatId)
+        {
+            lock (_lock)
+                return Copy(_month, chatId);
+        }
+
+        public void StartNewMonth(DateTime now)
+        {
+            lock (_lock)
+            {
+                _month = new State { PeriodStart = now };
+                _saver.SaveNow();
+            }
         }
 
         public void RecordMedia(long chatId) => Update(chatId, s => s.MediaSent++);
@@ -94,19 +130,22 @@ namespace AnikiChatBot
         public ChatStats GetChat(long chatId)
         {
             lock (_lock)
+                return Copy(_state, chatId);
+        }
+
+        private static ChatStats Copy(State state, long chatId)
+        {
+            var s = state.Chats.GetValueOrDefault(chatId) ?? new ChatStats();
+            return new ChatStats
             {
-                var s = _state.Chats.GetValueOrDefault(chatId) ?? new ChatStats();
-                return new ChatStats
-                {
-                    MediaSent = s.MediaSent,
-                    Conversions = s.Conversions,
-                    RepliesSent = s.RepliesSent,
-                    JoinedMembers = s.JoinedMembers.ToList(),
-                    LeftMembers = s.LeftMembers.ToList(),
-                    Players = s.Players.ToDictionary(p => p.Key,
-                        p => new WeekPlayer { Name = p.Value.Name, Messages = p.Value.Messages })
-                };
-            }
+                MediaSent = s.MediaSent,
+                Conversions = s.Conversions,
+                RepliesSent = s.RepliesSent,
+                JoinedMembers = s.JoinedMembers.ToList(),
+                LeftMembers = s.LeftMembers.ToList(),
+                Players = s.Players.ToDictionary(p => p.Key,
+                    p => new WeekPlayer { Name = p.Value.Name, Messages = p.Value.Messages })
+            };
         }
 
         public static DateTime NextReportTime(DateTime from)
@@ -128,10 +167,10 @@ namespace AnikiChatBot
             }
         }
 
-        public static string BuildReport(ChatStats stats, DateTime from, DateTime to, string? ownerUsername)
+        public static string BuildReport(ChatStats stats, DateTime from, DateTime to, string? ownerUsername, string period = "недели")
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"📊 Итоги недели ({from:dd.MM} – {to:dd.MM})");
+            sb.AppendLine($"📊 Итоги {period} ({from:dd.MM} – {to:dd.MM})");
             sb.AppendLine();
             sb.AppendLine($"Скачано медиа: {stats.MediaSent}");
             sb.AppendLine($"Конвертаций валют: {stats.Conversions}");
@@ -169,10 +208,13 @@ namespace AnikiChatBot
         {
             lock (_lock)
             {
-                if (!_state.Chats.TryGetValue(chatId, out var stats))
-                    _state.Chats[chatId] = stats = new ChatStats();
+                foreach (var state in new[] { _state, _month })
+                {
+                    if (!state.Chats.TryGetValue(chatId, out var stats))
+                        state.Chats[chatId] = stats = new ChatStats();
 
-                change(stats);
+                    change(stats);
+                }
                 _saver.MarkDirty();
             }
         }

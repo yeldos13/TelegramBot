@@ -182,7 +182,7 @@ namespace AnikiChatBot
 
         public static readonly TimeSpan MorningRatesWindow = TimeSpan.FromHours(3);
         private static readonly TimeSpan SteamCheckInterval = TimeSpan.FromHours(12);
-        private readonly Dictionary<long, string> _pendingReports = new();
+        private readonly Dictionary<(long ChatId, bool Monthly), string> _pendingReports = new();
         private CancellationToken _stopping;
 
         public static TimeOnly ParseTime(string? value, TimeOnly fallback) =>
@@ -265,17 +265,27 @@ namespace AnikiChatBot
                     var periodStart = _stats.PeriodStart;
 
                     foreach (long chatId in _allowedChatIds)
-                        _pendingReports[chatId] = StatsService.BuildReport(
+                        _pendingReports[(chatId, false)] = StatsService.BuildReport(
                             _stats.GetChat(chatId), periodStart, now, _config["OwnerUsername"]);
                     _stats.StartNewPeriod(now);
                 }
 
-                foreach (var (chatId, report) in _pendingReports.ToList())
-                    await RunModuleAsync("WeeklyReport", async () =>
+                if (_stats.IsMonthReportDue(now))
+                {
+                    var monthStart = _stats.MonthStart;
+
+                    foreach (long chatId in _allowedChatIds)
+                        _pendingReports[(chatId, true)] = StatsService.BuildReport(
+                            _stats.GetMonthChat(chatId), monthStart, now, _config["OwnerUsername"], "месяца");
+                    _stats.StartNewMonth(now);
+                }
+
+                foreach (var (key, report) in _pendingReports.ToList())
+                    await RunModuleAsync("Report", async () =>
                     {
-                        await bot.SendMessage(chatId, report, cancellationToken: ct);
-                        _pendingReports.Remove(chatId);
-                        Console.WriteLine($"[Stats] Недельный отчёт отправлен в чат {chatId}");
+                        await bot.SendMessage(key.ChatId, report, cancellationToken: ct);
+                        _pendingReports.Remove(key);
+                        Console.WriteLine($"[Stats] {(key.Monthly ? "Месячный" : "Недельный")} отчёт отправлен в чат {key.ChatId}");
                     });
 
                 await Task.Delay(TimeSpan.FromMinutes(10), ct);
