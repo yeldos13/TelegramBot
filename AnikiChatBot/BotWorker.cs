@@ -403,7 +403,7 @@ namespace AnikiChatBot
 
             if (!_allowedChatIds.Contains(message.Chat.Id))
             {
-                if (message.Chat.Type is ChatType.Group or ChatType.Supergroup)
+                if (message.Chat.Type is ChatType.Group or ChatType.Supergroup && message.LeftChatMember == null)
                     await RunModuleAsync("Leave", () => LeaveChatAsync(bot, message.Chat, ct));
                 return;
             }
@@ -554,13 +554,12 @@ namespace AnikiChatBot
             try
             {
                 await bot.SendMessage(chat.Id, $"Бот не поддерживается в этом чате. Свяжитесь с разработчиком{owner}", cancellationToken: ct);
+                await bot.LeaveChat(chat.Id, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (ApiRequestException ex) when (ex.Message.Contains("not a member"))
             {
-                Console.Error.WriteLine($"[Leave] Не удалось написать в чат {chat.Id}: {ex.Message}");
+                return;
             }
-
-            await bot.LeaveChat(chat.Id, ct);
             Console.WriteLine($"[Leave] Вышел из неразрешённого чата {chat.Id} «{chat.Title}»");
             _notifier.Notify($"leave:{chat.Id}", $"🚪 Меня добавили в «{chat.Title}» (id {chat.Id}) — его нет в AllowedChatIds, вышел.");
         }
