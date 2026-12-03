@@ -102,6 +102,7 @@ namespace AnikiChatBot.Modules
 
                 await using var stream = File.OpenRead(output);
                 await bot.SendAnimation(chatId, InputFile.FromStream(stream, "welcome.mp4"), cancellationToken: ct);
+                Console.WriteLine($"[Welcome] Приветствие для {Users.NameWithUsername(user)} отправлено в чат {chatId}");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -33,6 +33,19 @@ namespace AnikiChatBot.Tests
             Assert.Equal(2, restarted.GetMonthChat(-1).MediaSent);
         }
 
+        [Fact]
+        public void Report_fits_into_one_message_after_raid()
+        {
+            var stats = new StatsService.ChatStats
+            {
+                JoinedMembers = Enumerable.Range(1, 500).Select(i => new string('x', 100) + i).ToList()
+            };
+
+            string report = StatsService.BuildReport(stats, DateTime.Now, DateTime.Now, "owner", "месяца");
+            Assert.True(report.Length < 4096);
+            Assert.Contains($"и ещё {500 - StatsService.MaxNamesInReport}", report);
+        }
+
         [Theory]
         [InlineData("2026-09-23 12:00", "2026-09-27 20:00")]
         [InlineData("2026-09-27 19:59", "2026-09-27 20:00")]

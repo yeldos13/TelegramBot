@@ -283,9 +283,18 @@ namespace AnikiChatBot
                 foreach (var (key, report) in _pendingReports.ToList())
                     await RunModuleAsync("Report", async () =>
                     {
-                        await bot.SendMessage(key.ChatId, report, cancellationToken: ct);
+                        string kind = key.Monthly ? "Месячный" : "Недельный";
+                        try
+                        {
+                            await bot.SendMessage(key.ChatId, report, cancellationToken: ct);
+                            Console.WriteLine($"[Stats] {kind} отчёт отправлен в чат {key.ChatId}");
+                        }
+                        catch (ApiRequestException ex)
+                        {
+                            Console.Error.WriteLine($"[Stats] {kind} отчёт в чат {key.ChatId} не принят Telegram, пропускаю: {ex.Message}");
+                            _notifier.Notify($"report:{key.ChatId}", $"{kind} отчёт в чат {key.ChatId} не отправлен: {ex.Message}");
+                        }
                         _pendingReports.Remove(key);
-                        Console.WriteLine($"[Stats] {(key.Monthly ? "Месячный" : "Недельный")} отчёт отправлен в чат {key.ChatId}");
                     });
 
                 await Task.Delay(TimeSpan.FromMinutes(10), ct);
@@ -528,6 +537,7 @@ namespace AnikiChatBot
                 : $"Курсы обновлены: {_currencyModule.LastRatesUpdateUtc.ToLocalTime():dd.MM HH:mm}");
 
             lines.Add($"Недельный отчёт: {StatsService.NextReportTime(_stats.PeriodStart):dd.MM HH:mm}");
+            lines.Add($"Месячный отчёт: {StatsService.NextMonthReportTime(_stats.MonthStart):dd.MM HH:mm}");
             lines.Add($"yt-dlp: {await _mediaModule.GetYtDlpVersionAsync(ct)}");
             lines.Add(_mediaModule.LastCookieCheck is { } check
                 ? $"Cookies Instagram: {check.Status switch

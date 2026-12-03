@@ -167,6 +167,14 @@ namespace AnikiChatBot
             }
         }
 
+        public const int MaxNamesInReport = 30;
+
+        private static string JoinNames(List<string> names)
+        {
+            string text = string.Join(", ", names.Take(MaxNamesInReport).Select(n => n.Length > 60 ? n[..60] + "…" : n));
+            return names.Count > MaxNamesInReport ? $"{text} и ещё {names.Count - MaxNamesInReport}" : text;
+        }
+
         public static string BuildReport(ChatStats stats, DateTime from, DateTime to, string? ownerUsername, string period = "недели")
         {
             var sb = new StringBuilder();
@@ -178,11 +186,11 @@ namespace AnikiChatBot
 
             sb.AppendLine(stats.JoinedMembers.Count == 0
                 ? "Никто не зашёл в чат"
-                : $"Зашли в чат ({stats.JoinedMembers.Count}): {string.Join(", ", stats.JoinedMembers)}");
+                : $"Зашли в чат ({stats.JoinedMembers.Count}): {JoinNames(stats.JoinedMembers)}");
 
             sb.AppendLine(stats.LeftMembers.Count == 0
                 ? "Никто не покинул чат"
-                : $"Покинули чат ({stats.LeftMembers.Count}): {string.Join(", ", stats.LeftMembers)}");
+                : $"Покинули чат ({stats.LeftMembers.Count}): {JoinNames(stats.LeftMembers)}");
 
             var active = stats.Players.Values.Where(p => p.Messages > 0).OrderByDescending(p => p.Messages).Take(3).ToList();
             if (active.Count > 0)

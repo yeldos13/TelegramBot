@@ -94,6 +94,7 @@ namespace AnikiChatBot.Modules
                         Save();
                     }
                 }
+                Console.WriteLine($"[Captcha] Выдал капчу {Users.NameWithUsername(user)} в чате {chatId}");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -135,6 +136,7 @@ namespace AnikiChatBot.Modules
                 }
             }
 
+            Console.WriteLine($"[Captcha] {Users.NameWithUsername(query.From)} прошёл капчу в чате {message.Chat.Id}");
             await bot.AnswerCallbackQuery(query.Id, "Добро пожаловать!", cancellationToken: ct);
             await DeleteAsync(bot, message.Chat.Id, message.MessageId);
             onPassed(message.Chat, query.From);
