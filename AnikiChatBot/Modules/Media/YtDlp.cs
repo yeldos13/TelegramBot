@@ -34,22 +34,25 @@ namespace AnikiChatBot.Modules.Media
         public static IEnumerable<string> JsRuntimeArgs(string? path) =>
             path == null ? [] : ["--js-runtimes", "deno:" + path];
 
-        public async Task<List<MediaItem>> ExtractAsync(string url, string workDir, CancellationToken ct)
+        public async Task<List<MediaItem>> ExtractAsync(string url, string workDir, CancellationToken ct, bool singleVideo = false)
         {
             bool useCookies = false;
-            var info = await RunAsync(["-J", "--ignore-no-formats-error", url], ct, useCookies: false);
+            string[] infoArgs = singleVideo
+                ? ["-J", "--ignore-no-formats-error", "--playlist-items", "1", url]
+                : ["-J", "--ignore-no-formats-error", url];
+            var info = await RunAsync(infoArgs, ct, useCookies: false);
 
             if (Failed(info) && IsTransientError(info.StdErr))
             {
                 Console.WriteLine($"[yt-dlp] {url}: сайт не отдал страницу ({LastLine(info.StdErr)}), повторю через {TransientRetryDelay.TotalSeconds:0} с");
                 await Task.Delay(TransientRetryDelay, ct);
-                info = await RunAsync(["-J", "--ignore-no-formats-error", url], ct, useCookies: false);
+                info = await RunAsync(infoArgs, ct, useCookies: false);
             }
 
             if (Failed(info) && HasCookies)
             {
                 Console.WriteLine($"[yt-dlp] {url}: без аккаунта не вышло ({LastLine(info.StdErr)}), пробую с cookies");
-                var withCookies = await RunAsync(["-J", "--ignore-no-formats-error", url], ct, useCookies: true);
+                var withCookies = await RunAsync(infoArgs, ct, useCookies: true);
                 if (!Failed(withCookies))
                 {
                     info = withCookies;
@@ -65,6 +68,12 @@ namespace AnikiChatBot.Modules.Media
 
             using var doc = JsonDocument.Parse(info.StdOut);
             var root = doc.RootElement;
+
+            if (singleVideo && root.TryGetProperty("entries", out _))
+            {
+                Console.WriteLine($"[yt-dlp] {url}: это не одно видео, а подборка или профиль — пропускаю");
+                return [];
+            }
 
             var entries = root.TryGetProperty("entries", out var entriesProp) && entriesProp.ValueKind == JsonValueKind.Array
                 ? entriesProp.EnumerateArray().ToList()

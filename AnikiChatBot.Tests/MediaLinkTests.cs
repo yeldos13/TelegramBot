@@ -185,5 +185,17 @@ namespace AnikiChatBot.Tests
             double bytes = (kbps + 96) * 1000 / 8.0 * 600;
             Assert.True(bytes < target);
         }
+
+        [Fact]
+        public void Retries_send_only_after_connection_failure()
+        {
+            Assert.True(MediaModule.IsConnectionFailure(
+                new Telegram.Bot.Exceptions.RequestException("Bot API Service Failure", new HttpRequestException("connection failed"))));
+            Assert.False(MediaModule.IsConnectionFailure(
+                new Telegram.Bot.Exceptions.RequestException("Bot API Request timed out", new TaskCanceledException())));
+            Assert.False(MediaModule.IsConnectionFailure(
+                new Telegram.Bot.Exceptions.ApiRequestException("Bad Request: file is too big", 400)));
+            Assert.False(MediaModule.IsConnectionFailure(new InvalidOperationException("yt-dlp: error")));
+        }
     }
 }

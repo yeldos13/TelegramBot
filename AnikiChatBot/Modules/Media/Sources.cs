@@ -122,6 +122,9 @@ namespace AnikiChatBot.Modules.Media
 
         public async Task<List<MediaItem>> ExtractAsync(Uri uri, string workDir, CancellationToken ct)
         {
+            var original = uri;
+            bool isShortLink = uri.Host is "vt.tiktok.com" or "vm.tiktok.com" || uri.AbsolutePath.StartsWith("/t/");
+
             if (!IdRegex.IsMatch(uri.AbsolutePath))
             {
                 try
@@ -130,14 +133,20 @@ namespace AnikiChatBot.Modules.Media
                 }
                 catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException && !ct.IsCancellationRequested)
                 {
-                    Console.Error.WriteLine($"[TikTok] Не удалось раскрыть {uri} ({ex.Message}), отдаю yt-dlp");
-                    return await _ytDlp.ExtractAsync(uri.ToString(), workDir, ct);
+                    Console.Error.WriteLine($"[TikTok] Не удалось раскрыть {original} ({ex.Message}), отдаю yt-dlp");
+                    return await _ytDlp.ExtractAsync(original.ToString(), workDir, ct, singleVideo: true);
                 }
             }
 
             var idMatch = IdRegex.Match(uri.AbsolutePath);
             if (!idMatch.Success)
-                return [];
+            {
+                if (!isShortLink)
+                    return [];
+
+                Console.Error.WriteLine($"[TikTok] {original} привёл на {uri.GetLeftPart(UriPartial.Path)} без номера видео, отдаю yt-dlp");
+                return await _ytDlp.ExtractAsync(original.ToString(), workDir, ct, singleVideo: true);
+            }
 
             string id = idMatch.Groups[1].Value;
             string author = "_";

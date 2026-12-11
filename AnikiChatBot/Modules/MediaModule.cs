@@ -279,8 +279,21 @@ namespace AnikiChatBot.Modules
                 string? userText = Interlocked.Exchange(ref post.TextUsed, 1) == 0 ? post.UserText : null;
                 string? caption = post.Quiet ? null : BuildCaption(post.Author, post.AuthorId, uri.ToString(), userText);
 
-                await SendAsync(bot, message, ready, caption, replyToOriginal: post.Quiet,
-                    onSent: () => Interlocked.Increment(ref post.Sent), timeout.Token);
+                int sentHere = 0;
+                for (int attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        await SendAsync(bot, message, ready, caption, replyToOriginal: post.Quiet,
+                            onSent: () => { sentHere++; Interlocked.Increment(ref post.Sent); }, timeout.Token);
+                        break;
+                    }
+                    catch (Exception ex) when (attempt == 1 && sentHere == 0 && IsConnectionFailure(ex))
+                    {
+                        Console.Error.WriteLine($"[Media] {uri}: связь с Telegram оборвалась при отправке, повторю через {SendRetryDelay.TotalSeconds:0} с");
+                        await Task.Delay(SendRetryDelay, timeout.Token);
+                    }
+                }
                 delivered = true;
                 Interlocked.Increment(ref _sentCount);
                 _stats?.RecordMedia(message.Chat.Id);
@@ -323,6 +336,12 @@ namespace AnikiChatBot.Modules
                 }
             }
         }
+
+        private static readonly TimeSpan SendRetryDelay = TimeSpan.FromSeconds(10);
+
+        internal static bool IsConnectionFailure(Exception ex) =>
+            ex is Telegram.Bot.Exceptions.RequestException and not Telegram.Bot.Exceptions.ApiRequestException
+            && ex.InnerException is HttpRequestException;
 
         private async Task<bool> PrepareFilesAsync(List<MediaItem> items, string workDir, CancellationToken ct)
         {
