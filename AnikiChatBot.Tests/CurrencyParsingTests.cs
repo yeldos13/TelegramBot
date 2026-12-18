@@ -22,6 +22,34 @@ namespace AnikiChatBot.Tests
         }
 
         [Theory]
+        [InlineData("тысяча долларов", 1000, "USD")]
+        [InlineData("десять тысяч рублей", 10000, "RUB")]
+        [InlineData("миллион тенге", 1e6, "KZT")]
+        [InlineData("полтора миллиона рублей", 1.5e6, "RUB")]
+        [InlineData("две тысячи пятьсот евро", 2500, "EUR")]
+        [InlineData("сто двадцать пять тысяч тг", 125000, "KZT")]
+        [InlineData("около пяти тысяч баксов", 5000, "USD")]
+        [InlineData("Сто баксов", 100, "USD")]
+        [InlineData("10 тысяч рублей", 10000, "RUB")]
+        [InlineData("10 тысячу рублей", 10000, "RUB")]
+        [InlineData("2 миллиарда тенге", 2e9, "KZT")]
+        public void Parses_number_words(string text, double amount, string currency)
+        {
+            var parsed = Assert.Single(CurrencyModule.ParseAmounts(text));
+            Assert.Equal(amount, parsed.Amount, 6);
+            Assert.Equal(currency, parsed.Currency);
+        }
+
+        [Theory]
+        [InlineData("тысяча долларов", true)]
+        [InlineData("один из нас", false)]
+        [InlineData("сто раз говорил", false)]
+        public void Number_words_without_currency_are_not_amounts(string text, bool hasAmount)
+        {
+            Assert.Equal(hasAmount, CurrencyModule.ParseAmounts(text).Count > 0);
+        }
+
+        [Theory]
         [InlineData("5 р", 5, "RUB")]
         [InlineData("1000 рублей", 1000, "RUB")]
         [InlineData("300₽", 300, "RUB")]

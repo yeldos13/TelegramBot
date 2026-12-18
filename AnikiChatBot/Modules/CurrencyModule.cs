@@ -15,7 +15,59 @@ namespace AnikiChatBot.Modules
         private static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(6);
         private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(10);
 
-        private const string Multiplier = @"кк|kk|к|k|тыс\.?|тысяч[аи]?|млн|миллион(?:а|ов)?|млрд";
+        private const string Multiplier = @"кк|kk|к|k|тыс\.?|тысяч[аиу]?|млн|миллион(?:а|ов)?|млрд|миллиард(?:а|ов)?";
+
+        private static readonly Dictionary<string, double> NumberWords = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ноль"] = 0, ["один"] = 1, ["одна"] = 1, ["одну"] = 1, ["одно"] = 1,
+            ["два"] = 2, ["две"] = 2, ["двух"] = 2, ["три"] = 3, ["трёх"] = 3, ["трех"] = 3,
+            ["четыре"] = 4, ["четырёх"] = 4, ["четырех"] = 4, ["пять"] = 5, ["пяти"] = 5,
+            ["шесть"] = 6, ["шести"] = 6, ["семь"] = 7, ["семи"] = 7, ["восемь"] = 8, ["восьми"] = 8,
+            ["девять"] = 9, ["девяти"] = 9, ["десять"] = 10, ["десяти"] = 10,
+            ["одиннадцать"] = 11, ["двенадцать"] = 12, ["тринадцать"] = 13, ["четырнадцать"] = 14, ["пятнадцать"] = 15,
+            ["шестнадцать"] = 16, ["семнадцать"] = 17, ["восемнадцать"] = 18, ["девятнадцать"] = 19,
+            ["двадцать"] = 20, ["тридцать"] = 30, ["сорок"] = 40, ["пятьдесят"] = 50, ["шестьдесят"] = 60,
+            ["семьдесят"] = 70, ["восемьдесят"] = 80, ["девяносто"] = 90,
+            ["сто"] = 100, ["двести"] = 200, ["триста"] = 300, ["четыреста"] = 400, ["пятьсот"] = 500,
+            ["шестьсот"] = 600, ["семьсот"] = 700, ["восемьсот"] = 800, ["девятьсот"] = 900,
+            ["полтора"] = 1.5, ["полторы"] = 1.5,
+        };
+
+        private static readonly Dictionary<string, double> ScaleWords = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["тысяча"] = 1e3, ["тысячи"] = 1e3, ["тысяч"] = 1e3, ["тысячу"] = 1e3,
+            ["миллион"] = 1e6, ["миллиона"] = 1e6, ["миллионов"] = 1e6,
+            ["миллиард"] = 1e9, ["миллиарда"] = 1e9, ["миллиардов"] = 1e9,
+        };
+
+        private static readonly Regex NumberWordsRegex = new(
+            @"(?<!\w)(?:" + string.Join("|", NumberWords.Keys.Concat(ScaleWords.Keys).OrderByDescending(w => w.Length)) + @")(?:\s+(?:" +
+            string.Join("|", NumberWords.Keys.Concat(ScaleWords.Keys).OrderByDescending(w => w.Length)) + @"))*(?!\w)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        public static string ReplaceNumberWords(string text) =>
+            NumberWordsRegex.Replace(text, match =>
+            {
+                int prev = match.Index - 1;
+                while (prev >= 0 && char.IsWhiteSpace(text[prev]))
+                    prev--;
+                if (prev >= 0 && char.IsDigit(text[prev]))
+                    return match.Value;
+
+                double total = 0, current = 0;
+                foreach (string word in match.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (ScaleWords.TryGetValue(word, out double scale))
+                    {
+                        total += (current == 0 ? 1 : current) * scale;
+                        current = 0;
+                    }
+                    else
+                        current += NumberWords[word];
+                }
+
+                return (total + current).ToString(CultureInfo.InvariantCulture);
+            });
 
         private const string Num = @"((?<!\d)(?:\d{1,3}(?:[   ]\d{3})+|\d+)(?:[.,]\d+)*(?:\s?(?:" + Multiplier + @"))?)";
 
@@ -122,6 +174,7 @@ namespace AnikiChatBot.Modules
 
         public static bool IsOnlyAmounts(string text)
         {
+            text = ReplaceNumberWords(text);
             string rest = NamedCurrencyRegex.Replace(text, " ");
             rest = GenericCurrencyRegex.Replace(rest, m => ParseNumber(m.Groups[1].Value) != null ? " " : m.Value);
             return !rest.Any(char.IsLetterOrDigit);
@@ -279,6 +332,7 @@ namespace AnikiChatBot.Modules
 
         public static List<ParsedAmount> ParseAmounts(string text)
         {
+            text = ReplaceNumberWords(text);
             var found = new List<(int Index, int Length, ParsedAmount Amount)>();
 
             foreach (Match match in NamedCurrencyRegex.Matches(text))
@@ -322,6 +376,7 @@ namespace AnikiChatBot.Modules
                 {
                     "кк" or "kk" or "млн" => 1e6,
                     _ when word.StartsWith("миллион") => 1e6,
+                    _ when word.StartsWith("миллиард") => 1e9,
                     "млрд" => 1e9,
                     _ => 1e3
                 };
